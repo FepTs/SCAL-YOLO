@@ -1,0 +1,73 @@
+#YOLO11-smallObj2 summary: 342 layers, 2,589,989 parameters, 2,589,973 gradients, 6.4 GFLOPs
+
+nc: 1  # 飞机类别数
+scales:
+  # [depth, width, max_channels]
+  n: [0.50, 0.25, 1024]
+
+backbone:
+  # [from, repeats, module, args]
+  - [-1, 1, Conv, [64, 3, 2]] # 0-P1/2
+  - [-1, 1, Conv, [128, 3, 2]] # 1-P2/4
+  - [-1, 2, C3k2, [256, False, 0.25]]
+  - [-1, 1, Conv, [256, 3, 2]] # 3-P3/8
+  - [-1, 2, C3k2, [512, False, 0.25]]
+  - [-1, 1, Conv, [512, 3, 2]] # 5-P4/16
+  - [-1, 2, C3k2, [512, True]]
+  - [-1, 1, Conv, [1024, 3, 2]] # 7-P5/32
+  - [-1, 2, C3k2, [1024, True]]
+  - [-1, 1, SPPF, [1024, 5]] # 9
+  - [-1, 2, C2PSA, [1024 ] ] # 10
+
+head:
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]
+  - [[-1, 6], 1, Concat, [1]] # cat backbone P4
+  - [-1, 2, C3k2, [512, False]] # 13
+
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]
+  - [[-1, 4], 1, Concat, [1]] # cat backbone P3
+  - [-1, 2, C3k2_ASSA, [256, False]] # 16 (P3/8-small)
+
+  - [-1, 1, Conv, [256, 3, 2]]
+  - [[-1, 13], 1, Concat, [1]] # cat head P4
+  - [-1, 2, C3k2, [512, False]] # 19 (P4/16-medium)
+
+  - [-1, 1, Conv, [512, 3, 2]]
+  - [[-1, 10], 1, Concat, [1]] # cat head P5
+  - [-1, 2, C3k2, [1024, True]] # 22 (P5/32-large)
+
+  - [[16, 19, 22], 1, Detect, [nc]] # Detect(P3, P4, P5)
+
+#
+#head:
+#  # ================= Top-Down (语义下发) =================
+#  # P5 -> P4 (幽灵分支：只传语义，不参与检测)
+#  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]
+#  - [[-1, 6], 1, Concat, [1]]
+#  - [-1, 2, C3k2, [512, False]]  # 12 (强化后的 P4/16)
+#
+#  # P4 -> P3
+#  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]
+#  - [[-1, 4], 1, Concat, [1]]
+#  - [-1, 2, C3k2, [256, False]]  # 15 (P3/8)
+#
+#  # P3 -> P2 (微小目标最核心区域)
+#  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]
+#  - [[-1, 2], 1, Concat, [1]]
+#  - [-1, 2, C3k2_ASSA, [128, False]] # 18 (P2/4) ✅
+#
+#  # ================= Bottom-Up (特征上扬) =================
+#  # P2 -> P3
+#  - [-1, 1, Conv, [256, 3, 2]]
+#  - [[-1, 15], 1, Concat, [1]]
+#  # 👇 核心改动 2：在 P3 部署多尺度注意力 (EMA)
+#  - [-1, 2, C3k2_EMA, [256, False]]  # 21 (P3/8) ✅
+#
+#  # P3 -> P4
+#  - [-1, 1, Conv, [256, 3, 2]]
+#  - [[-1, 12], 1, Concat, [1]]
+#  - [-1, 2, C3k2, [512, False]]      # 24 (P4/16)
+#
+#  # ================= Detect =================
+#  # 彻底抛弃 P5，由 P2(微小), P3(小), P4(中大) 负责检测
+#  - [[18, 21, 24], 1, Detect, [nc]]
